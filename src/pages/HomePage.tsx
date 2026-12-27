@@ -27,6 +27,8 @@ export function HomePage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const fileInputId = useId();
+  const cameraInputId = useId();
   const nameInputId = useId();
   const consentId = useId();
 
@@ -206,10 +208,11 @@ export function HomePage() {
               </span>
 
               <input
+                id={fileInputId}
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="visually-hidden"
+                accept="image/*"
+                className="sr-only"
                 aria-label={t.create.photoStep.uploadButton}
                 onChange={(e) => {
                   handleFile(e.target.files?.[0]);
@@ -217,11 +220,12 @@ export function HomePage() {
                 }}
               />
               <input
+                id={cameraInputId}
                 ref={cameraInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
-                capture="user"
-                className="visually-hidden"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
                 aria-label={t.create.photoStep.cameraButton}
                 onChange={(e) => {
                   handleFile(e.target.files?.[0]);
@@ -242,22 +246,20 @@ export function HomePage() {
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#541C2A] bg-white hover:bg-[#541C2A]/5 text-[#541C2A] px-5 py-4 text-base font-bold min-h-[56px]"
+                <label
+                  htmlFor={fileInputId}
+                  className="cursor-pointer inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#541C2A] bg-white hover:bg-[#541C2A]/5 text-[#541C2A] px-5 py-4 text-base font-bold min-h-[56px]"
                 >
                   <Upload className="w-5 h-5" aria-hidden="true" />
                   <span>{photoPreviewUrl ? t.create.photoStep.replaceButton : t.create.photoStep.uploadButton}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#C5A15B] bg-[#FDF9F0] hover:bg-[#C5A15B]/15 text-[#541C2A] px-5 py-4 text-base font-bold min-h-[56px]"
+                </label>
+                <label
+                  htmlFor={cameraInputId}
+                  className="cursor-pointer inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#C5A15B] bg-[#FDF9F0] hover:bg-[#C5A15B]/15 text-[#541C2A] px-5 py-4 text-base font-bold min-h-[56px]"
                 >
                   <Camera className="w-5 h-5" aria-hidden="true" />
                   <span>{t.create.photoStep.cameraButton}</span>
-                </button>
+                </label>
               </div>
 
               {/* Simple Consent Checkbox */}
@@ -321,6 +323,10 @@ export function HomePage() {
           <VideoGeneratorPanel
             shareToken={createdGreeting.shareToken}
             senderName={createdGreeting.senderName}
+            photoUrl={photoPreviewUrl || createdGreeting.photoUrl}
+            language={createdGreeting.language}
+            theme={createdGreeting.theme}
+            greetingMessage={createdGreeting.greetingMessage}
             autoStart
           />
 

@@ -163,8 +163,8 @@ export function PhotoUploader({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="visually-hidden"
+        accept="image/*"
+        className="sr-only"
         aria-label={t.create.photoStep.uploadButton}
         onChange={(e) => {
           handleFilePicked(e.target.files?.[0]);
@@ -174,9 +174,9 @@ export function PhotoUploader({
       <input
         ref={mobileCameraInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
-        capture="user"
-        className="visually-hidden"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
         aria-label={t.create.photoStep.cameraButton}
         onChange={(e) => {
           handleFilePicked(e.target.files?.[0]);

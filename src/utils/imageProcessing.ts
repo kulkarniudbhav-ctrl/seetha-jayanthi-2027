@@ -1,10 +1,19 @@
-export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+export const ACCEPTED_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+] as const;
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB before client-side compression
 
 export type ImageValidationError = 'invalid_type' | 'too_large' | null;
 
 export function validateImageFile(file: File): ImageValidationError {
-  if (!ACCEPTED_IMAGE_TYPES.includes(file.type as (typeof ACCEPTED_IMAGE_TYPES)[number])) {
+  const mime = (file.type || '').toLowerCase();
+  const hasImageExt = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+  if (!mime.startsWith('image/') && !hasImageExt) {
     return 'invalid_type';
   }
   if (file.size > MAX_UPLOAD_BYTES) {
@@ -46,7 +55,6 @@ export async function processAndCompressPhoto(
     return source instanceof File ? source : new File([source], 'portrait.jpg', { type: 'image/jpeg' });
   }
 
-  // Output a square-friendly high-res portrait (or preserve aspect if close)
   const targetSize = Math.min(maxDimension, Math.max(img.width, img.height, 640));
   canvas.width = targetSize;
   canvas.height = targetSize;

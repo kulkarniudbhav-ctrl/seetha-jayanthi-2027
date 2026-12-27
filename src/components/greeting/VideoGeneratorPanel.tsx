@@ -16,17 +16,33 @@ import {
 import { useLanguage } from '../../hooks/useLanguage';
 import { useAnimationContext } from '../animations/AnimationProvider';
 import { SPRING_INTERACTIVE } from '../../animations/transitions';
-import type { VideoAspectRatio, VideoJobResponse } from '../../types/greeting';
+import type { GreetingTheme, Language, VideoAspectRatio, VideoJobResponse } from '../../types/greeting';
+import { renderClientGreetingVideo } from '../../utils/clientVideoRenderer';
 
 interface VideoGeneratorPanelProps {
   shareToken: string;
   senderName: string;
+  photoUrl?: string;
+  language?: Language;
+  theme?: GreetingTheme;
+  greetingMessage?: string;
   autoStart?: boolean;
 }
 
-export function VideoGeneratorPanel({ shareToken, senderName, autoStart = false }: VideoGeneratorPanelProps) {
-  const { t } = useLanguage();
+export function VideoGeneratorPanel({
+  shareToken,
+  senderName,
+  photoUrl,
+  language,
+  theme = 'royal-temple',
+  greetingMessage,
+  autoStart = false,
+}: VideoGeneratorPanelProps) {
+  const { language: ctxLanguage, t } = useLanguage();
   const { prefersReducedMotion } = useAnimationContext();
+  const effectiveLanguage = language ?? ctxLanguage;
+  const effectivePhotoUrl = photoUrl || `/api/greetings/${encodeURIComponent(shareToken)}/photo`;
+  const effectiveMessage = greetingMessage || t.create.messageStep.presets[0].text;
 
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>('9:16');
   const [includeMusic, setIncludeMusic] = useState(true);
@@ -40,6 +56,8 @@ export function VideoGeneratorPanel({ shareToken, senderName, autoStart = false 
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
   const [sharingFile, setSharingFile] = useState(false);
+  const [clientFileExt, setClientFileExt] = useState<'mp4' | 'webm'>('mp4');
+  const [clientMimeType, setClientMimeType] = useState<string>('video/mp4');
 
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -128,6 +146,44 @@ export function VideoGeneratorPanel({ shareToken, senderName, autoStart = false 
       if (!res.ok) {
         throw new Error(data.error || t.common.genericError);
       }
+
+      // If serverless host has no Remotion webhook configured, render directly in browser
+      if (
+        data.status === 'failed' &&
+        data.errorMessage?.includes('VIDEO_RENDER_WEBHOOK_URL') &&
+        typeof MediaRecorder !== 'undefined'
+      ) {
+        setJob({ ...data, status: 'processing', stage: 'preparing', progress: 8, errorMessage: null });
+        const result = await renderClientGreetingVideo({
+          senderName,
+          photoUrl: effectivePhotoUrl,
+          language: effectiveLanguage,
+          theme,
+          greetingMessage: effectiveMessage,
+          aspectRatio,
+          includeMusic,
+          musicVolume,
+          onProgress: (stage, progress) => {
+            setJob((prev) =>
+              prev ? { ...prev, status: stage === 'ready' ? 'ready' : 'processing', stage, progress } : prev
+            );
+          },
+        });
+        const localUrl = URL.createObjectURL(result.blob);
+        setClientFileExt(result.extension);
+        setClientMimeType(result.mimeType);
+        setJob({
+          ...data,
+          status: 'ready',
+          stage: 'ready',
+          progress: 100,
+          videoUrl: localUrl,
+          fileSizeBytes: result.blob.size,
+          errorMessage: null,
+        });
+        return;
+      }
+
       setJob(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.common.genericError);
@@ -149,7 +205,7 @@ export function VideoGeneratorPanel({ shareToken, senderName, autoStart = false 
     recordVideoShare('video_download');
     const a = document.createElement('a');
     a.href = job.videoUrl;
-    a.download = `seetha-jayanthi-2027-${senderName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.mp4`;
+    a.download = `seetha-jayanthi-2027-${senderName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${clientFileExt}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -161,7 +217,9 @@ export function VideoGeneratorPanel({ shareToken, senderName, autoStart = false 
     try {
       const res = await fetch(job.videoUrl);
       const blob = await res.blob();
-      const file = new File([blob], 'seetha-jayanthi-2027-greeting.mp4', { type: 'video/mp4' });
+      const file = new File([blob], `seetha-jayanthi-2027-greeting.${clientFileExt}`, {
+        type: clientMimeType,
+      });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           title: t.brand.name,

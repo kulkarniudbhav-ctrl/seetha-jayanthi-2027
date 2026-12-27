@@ -72,7 +72,7 @@ describe('Seetha Jayanthi 2027 UI & Flows', () => {
     const badFile = new File(['abc'], 'doc.pdf', { type: 'application/pdf' });
     expect(validateImageFile(badFile)).toBe('invalid_type');
 
-    const hugeFile = new File([new Uint8Array(6 * 1024 * 1024)], 'big.jpg', { type: 'image/jpeg' });
+    const hugeFile = new File([new Uint8Array(16 * 1024 * 1024)], 'big.jpg', { type: 'image/jpeg' });
     expect(validateImageFile(hugeFile)).toBe('too_large');
 
     const goodFile = new File([new Uint8Array(1024)], 'ok.png', { type: 'image/png' });
