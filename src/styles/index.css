@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+@theme {
+  --color-maroon: #541C2A;
+  --color-maroon-deep: #3A111C;
+  --color-saffron: #D58A24;
+  --color-gold: #C5A15B;
+  --color-ivory: #FFF4DF;
+  --color-ivory-soft: #FDF9F0;
+  --color-brown: #493326;
+  --font-serif: "Cormorant Garamond", Georgia, "Noto Sans Kannada", serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Kannada", system-ui, -apple-system, sans-serif;
+  --font-kannada: "Noto Sans Kannada", "Plus Jakarta Sans", sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: #FFF4DF;
+    color: #493326;
+  }
+
+  html[lang="kn"] body {
+    font-family: var(--font-kannada);
+    line-height: 1.65;
+  }
+
+  body {
+    overflow-x: hidden;
+    min-height: 100dvh;
+  }
+
+  h1, h2, h3, .font-festival {
+    font-family: var(--font-serif);
+  }
+
+  html[lang="kn"] h1,
+  html[lang="kn"] h2,
+  html[lang="kn"] h3 {
+    font-family: var(--font-kannada);
+  }
+
+  :focus-visible {
+    outline: 3px solid #D58A24;
+    outline-offset: 2px;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+/* Ornamental temple border pattern */
+.ornate-border-gold {
+  border: 1.5px solid rgba(197, 161, 91, 0.55);
+  box-shadow: inset 0 0 0 4px rgba(197, 161, 91, 0.14);
+}
+
+/* Subtle diya glow animation */
+@keyframes diyaPulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.diya-glow {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: diyaPulse 3.6s ease-in-out infinite;
+  }
+}
+
+/* Subtle mandala rotation */
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mandala-spin {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: slowSpin 90s linear infinite;
+  }
+}
+
+/* Responsive admin table stacked layout on narrow containers */
+.admin-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+@container (width < 680px) {
+  .admin-responsive-table,
+  .admin-responsive-table thead,
+  .admin-responsive-table tbody,
+  .admin-responsive-table tr,
+  .admin-responsive-table th,
+  .admin-responsive-table td {
+    display: block;
+  }
+
+  .admin-responsive-table thead {
+    display: none;
+  }
+
+  .admin-responsive-table tbody tr {
+    margin-block-end: 1rem;
+    border: 1px solid rgba(197, 161, 91, 0.45);
+    border-radius: 0.75rem;
+    background: #FFFDF8;
+    padding: 0.75rem;
+  }
+
+  .admin-responsive-table td::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: #541C2A;
+  }
+}
