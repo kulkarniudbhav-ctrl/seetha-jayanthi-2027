@@ -175,7 +175,7 @@ export function PhotoUploader({
         ref={mobileCameraInputRef}
         type="file"
         accept="image/*"
-        capture="environment"
+        capture="user"
         className="sr-only"
         aria-label={t.create.photoStep.cameraButton}
         onChange={(e) => {

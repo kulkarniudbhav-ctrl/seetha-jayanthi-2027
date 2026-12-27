@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Camera, CheckCircle2, Film, Sparkles, Upload, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../hooks/useLanguage';
@@ -24,13 +24,81 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdGreeting, setCreatedGreeting] = useState<CreateGreetingResponse | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const fileInputId = useId();
   const cameraInputId = useId();
   const nameInputId = useId();
   const consentId = useId();
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+    };
+  }, []);
+
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((tr) => tr.stop());
+    streamRef.current = null;
+    setCameraOpen(false);
+  };
+
+  const openCamera = async () => {
+    setError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1080 }, height: { ideal: 1080 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      });
+    } catch {
+      // Fallback to native file/camera picker if permission denied or unavailable
+      cameraInputRef.current?.click();
+    }
+  };
+
+  const captureFromCamera = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const vw = video.videoWidth || 720;
+    const vh = video.videoHeight || 720;
+    const size = Math.min(vw, vh);
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Mirror horizontally for natural selfie preview
+    ctx.translate(size, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, (vw - size) / 2, (vh - size) / 2, size, size, 0, 0, size, size);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const captured = new File([blob], 'selfie-portrait.jpg', { type: 'image/jpeg' });
+        handleFile(captured);
+        stopCamera();
+      },
+      'image/jpeg',
+      0.9
+    );
+  };
 
   const handleFile = (file: File | undefined) => {
     if (!file) return;
@@ -224,7 +292,7 @@ export function HomePage() {
                 ref={cameraInputRef}
                 type="file"
                 accept="image/*"
-                capture="environment"
+                capture="user"
                 className="sr-only"
                 aria-label={t.create.photoStep.cameraButton}
                 onChange={(e) => {
@@ -233,7 +301,36 @@ export function HomePage() {
                 }}
               />
 
-              {photoPreviewUrl && (
+              {cameraOpen && (
+                <div className="rounded-2xl bg-[#3A111C] p-5 text-center space-y-4 border-2 border-[#C5A15B]">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-60 h-60 mx-auto rounded-full object-cover border-4 border-[#C5A15B] -scale-x-100"
+                  />
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={captureFromCamera}
+                      className="inline-flex items-center gap-2 rounded-full bg-[#D58A24] hover:bg-[#C0781B] text-[#FFF4DF] px-7 py-3.5 text-base font-bold min-h-[52px]"
+                    >
+                      <Camera className="w-5 h-5" aria-hidden="true" />
+                      <span>{t.create.photoStep.capturePhoto}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopCamera}
+                      className="inline-flex items-center rounded-full border border-[#C5A15B]/70 text-[#FFF4DF] px-6 py-3.5 text-base font-semibold min-h-[52px]"
+                    >
+                      {t.create.photoStep.cancelCamera}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!cameraOpen && photoPreviewUrl && (
                 <div className="flex justify-center py-2">
                   <div className="w-36 h-36 rounded-full p-1.5 bg-gradient-to-br from-[#E6C77E] via-[#C5A15B] to-[#D58A24] shadow-md">
                     <img
@@ -253,13 +350,14 @@ export function HomePage() {
                   <Upload className="w-5 h-5" aria-hidden="true" />
                   <span>{photoPreviewUrl ? t.create.photoStep.replaceButton : t.create.photoStep.uploadButton}</span>
                 </label>
-                <label
-                  htmlFor={cameraInputId}
+                <button
+                  type="button"
+                  onClick={openCamera}
                   className="cursor-pointer inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#C5A15B] bg-[#FDF9F0] hover:bg-[#C5A15B]/15 text-[#541C2A] px-5 py-4 text-base font-bold min-h-[56px]"
                 >
                   <Camera className="w-5 h-5" aria-hidden="true" />
                   <span>{t.create.photoStep.cameraButton}</span>
-                </label>
+                </button>
               </div>
 
               {/* Simple Consent Checkbox */}
