@@ -217,6 +217,52 @@ export interface TranslationDictionary {
       yes: string;
       no: string;
     };
+    videos: {
+      totalGenerated: string;
+      totalFailed: string;
+      storageUsage: string;
+      registryTitle: string;
+      status: string;
+      aspectRatio: string;
+      size: string;
+      empty: string;
+      confirmDelete: string;
+    };
+  };
+  video: {
+    sectionTitle: string;
+    sectionSubtitle: string;
+    tabWebpage: string;
+    tabVideo: string;
+    formatLabel: string;
+    musicTitle: string;
+    musicDesc: string;
+    musicToggle: string;
+    musicPreviewPlay: string;
+    musicPreviewStop: string;
+    volumeLabel: string;
+    generateButton: string;
+    regenerateButton: string;
+    retryButton: string;
+    stages: {
+      preparing: string;
+      rendering: string;
+      audio: string;
+      finalizing: string;
+      ready: string;
+      failed: string;
+    };
+    previewControls: {
+      play: string;
+      pause: string;
+      mute: string;
+      unmute: string;
+      replay: string;
+      downloadMp4: string;
+      shareVideo: string;
+    };
+    statusGuideTitle: string;
+    statusGuideBody: string;
   };
   footer: {
     tagline: string;
@@ -523,6 +569,54 @@ export const en: TranslationDictionary = {
       yes: 'Granted',
       no: 'Not Granted',
     },
+    videos: {
+      totalGenerated: 'Videos Generated',
+      totalFailed: 'Video Failures',
+      storageUsage: 'Video Storage',
+      registryTitle: 'Generated Videos',
+      status: 'Status',
+      aspectRatio: 'Format',
+      size: 'Size',
+      empty: 'No greeting videos generated yet.',
+      confirmDelete: 'Permanently delete this generated MP4 video?',
+    },
+  },
+  video: {
+    sectionTitle: 'Create & Share Greeting Video',
+    sectionSubtitle:
+      'Generate a 22-second vertical (9:16) animated MP4 with your photograph, lotus animations, and devotional instrumental music for WhatsApp Status & Instagram Stories.',
+    tabWebpage: 'View & Share Greeting Webpage',
+    tabVideo: 'Create & Share Greeting Video',
+    formatLabel: 'Video Format',
+    musicTitle: 'Devotional Background Music',
+    musicDesc: 'Original Bansuri flute, veena/tanpura drone & temple bell chimes',
+    musicToggle: 'Include devotional background music',
+    musicPreviewPlay: 'Preview Music',
+    musicPreviewStop: 'Stop Preview',
+    volumeLabel: 'Music Volume',
+    generateButton: 'Generate Animated MP4 Video',
+    regenerateButton: 'Regenerate Video',
+    retryButton: 'Retry Video Generation',
+    stages: {
+      preparing: 'Preparing video…',
+      rendering: 'Rendering animation…',
+      audio: 'Adding background music…',
+      finalizing: 'Finalising video…',
+      ready: 'Ready to share!',
+      failed: 'Video generation failed',
+    },
+    previewControls: {
+      play: 'Play',
+      pause: 'Pause',
+      mute: 'Mute',
+      unmute: 'Unmute',
+      replay: 'Replay',
+      downloadMp4: 'Download MP4',
+      shareVideo: 'Share Video',
+    },
+    statusGuideTitle: 'How to share to WhatsApp Status or Instagram Stories',
+    statusGuideBody:
+      'Download the MP4 video above, then open WhatsApp → Status (or Instagram → Your Story) and select the saved video from your gallery. You can also share your interactive greeting webpage link separately.',
   },
   footer: {
     tagline: 'Seetha Jayanthi 2027 • 14 May 2027',

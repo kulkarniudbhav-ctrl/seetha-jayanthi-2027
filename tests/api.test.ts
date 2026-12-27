@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../worker/app';
+import { createApp, setLocalVideoRenderHandler } from '../worker/app';
 import { resetLocalStore } from '../worker/storage/localStore';
 import type { Env } from '../worker/types';
 
@@ -180,5 +180,76 @@ describe('Seetha Jayanthi 2027 Worker API', () => {
     const html = await ogRes.text();
     expect(html).toContain('Raghav &lt;Test&gt;');
     expect(html).not.toContain('Raghav <Test>');
+  });
+
+  it('creates an async video job, streams rendered MP4, and allows admin deletion', async () => {
+    setLocalVideoRenderHandler(async ({ store, job }) => {
+      await store.updateVideoJob(job.id, {
+        status: 'ready',
+        stage: 'ready',
+        progress: 100,
+        videoBytes: new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]),
+      });
+    });
+
+    const fd = new FormData();
+    fd.append('senderName', 'Lakshmi Devi');
+    fd.append('language', 'kn');
+    fd.append('theme', 'golden-celebration');
+    fd.append('greetingMessage', 'ಸೀತಾ ಜಯಂತಿ ೨೦೨೭ ಶುಭಾಶಯಗಳು');
+    fd.append('photoStorageConsent', 'true');
+    fd.append('photo', makePhotoFile());
+    const createRes = await app.request('/api/greetings', { method: 'POST', body: fd }, TEST_ENV);
+    const { shareToken } = (await createRes.json()) as { shareToken: string };
+
+    const videoCreateRes = await app.request(
+      `/api/greetings/${shareToken}/video`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aspectRatio: '9:16', includeMusic: true, musicVolume: 0.8 }),
+      },
+      TEST_ENV
+    );
+    expect(videoCreateRes.status).toBe(202);
+
+    const statusRes = await app.request(`/api/greetings/${shareToken}/video`, {}, TEST_ENV);
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as { id: string; status: string; videoUrl: string };
+    expect(statusJson.status).toBe('ready');
+    expect(statusJson.videoUrl).toBe(`/api/greetings/${shareToken}/video/file`);
+
+    const fileRes = await app.request(statusJson.videoUrl, {}, TEST_ENV);
+    expect(fileRes.status).toBe(200);
+    expect(fileRes.headers.get('Content-Type')).toBe('video/mp4');
+
+    // Admin can inspect and delete the generated video
+    const loginRes = await app.request(
+      '/api/admin/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: TEST_ENV.ADMIN_PASSCODE }),
+      },
+      TEST_ENV
+    );
+    const { token: adminToken } = (await loginRes.json()) as { token: string };
+
+    const videosRes = await app.request(
+      '/api/admin/videos',
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+      TEST_ENV
+    );
+    expect(videosRes.status).toBe(200);
+    const videosJson = (await videosRes.json()) as { items: Array<{ id: string }> };
+    expect(videosJson.items.length).toBe(1);
+
+    const delRes = await app.request(
+      `/api/admin/videos/${statusJson.id}`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${adminToken}` } },
+      TEST_ENV
+    );
+    expect(delRes.status).toBe(200);
+    setLocalVideoRenderHandler(null);
   });
 });

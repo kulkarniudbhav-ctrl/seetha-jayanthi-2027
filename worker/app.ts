@@ -1,6 +1,15 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import type { AdminListFilters, Env, GreetingTheme, Language, ShareMethod } from './types';
+import type {
+  AdminListFilters,
+  Env,
+  GreetingRecord,
+  GreetingTheme,
+  Language,
+  ShareMethod,
+  VideoAspectRatio,
+  VideoJobRecord,
+} from './types';
 import { LocalGreetingStore } from './storage/localStore';
 import { SupabaseGreetingStore } from './storage/supabaseStore';
 import type { GreetingStore } from './storage/store';
@@ -17,9 +26,50 @@ import {
 
 const ALLOWED_THEMES: GreetingTheme[] = ['royal-temple', 'lotus-garden', 'golden-celebration'];
 const ALLOWED_LANGUAGES: Language[] = ['en', 'kn'];
-const ALLOWED_SHARE_METHODS: ShareMethod[] = ['whatsapp', 'sms', 'copy_link', 'web_share'];
+const ALLOWED_SHARE_METHODS: ShareMethod[] = [
+  'whatsapp',
+  'sms',
+  'copy_link',
+  'web_share',
+  'video_download',
+  'video_share',
+];
+const ALLOWED_ASPECT_RATIOS: VideoAspectRatio[] = ['9:16', '1:1', '16:9'];
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export type LocalVideoRenderHandler = (params: {
+  store: GreetingStore;
+  job: VideoJobRecord;
+  greeting: GreetingRecord;
+  shareUrl: string;
+}) => Promise<void>;
+
+let localVideoRenderHandler: LocalVideoRenderHandler | null = null;
+
+export function setLocalVideoRenderHandler(handler: LocalVideoRenderHandler | null): void {
+  localVideoRenderHandler = handler;
+}
+
+function serializeVideoJob(job: VideoJobRecord, shareToken: string) {
+  return {
+    id: job.id,
+    greetingId: job.greeting_id,
+    shareToken,
+    status: job.status,
+    stage: job.stage,
+    progress: job.progress,
+    aspectRatio: job.aspect_ratio,
+    includeMusic: job.include_music,
+    musicVolume: job.music_volume,
+    videoUrl: job.status === 'ready' ? `/api/greetings/${shareToken}/video/file` : null,
+    fileSizeBytes: job.file_size_bytes,
+    errorMessage: job.error_message,
+    expiresAt: job.expires_at,
+    createdAt: job.created_at,
+    updatedAt: job.updated_at,
+  };
+}
 
 const ADMIN_COOKIE_NAME = 'sj2027_admin_session';
 
@@ -301,6 +351,129 @@ export function createApp() {
     return c.json({ recorded: true });
   });
 
+  // Request asynchronous personalised MP4 video generation
+  app.post('/api/greetings/:token/video', async (c) => {
+    const token = c.req.param('token');
+    if (!isValidShareToken(token)) {
+      return c.json({ error: 'Greeting not found.' }, 404);
+    }
+
+    const env = getRuntimeEnv(c);
+    const store = getStore(env);
+    const found = await store.getGreetingByToken(token);
+    if (!found) {
+      return c.json({ error: 'Greeting not found.' }, 404);
+    }
+
+    let body: { aspectRatio?: VideoAspectRatio; includeMusic?: boolean; musicVolume?: number } = {};
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      // Optional JSON body
+    }
+
+    const aspectRatio: VideoAspectRatio =
+      body.aspectRatio && ALLOWED_ASPECT_RATIOS.includes(body.aspectRatio) ? body.aspectRatio : '9:16';
+    const includeMusic = body.includeMusic !== false;
+    const musicVolume =
+      typeof body.musicVolume === 'number' ? Math.max(0, Math.min(1, body.musicVolume)) : 0.85;
+
+    const job = await store.createVideoJob({
+      greetingId: found.greeting.id,
+      aspectRatio,
+      includeMusic,
+      musicVolume,
+    });
+
+    const baseUrl = getBaseUrl(c.req.raw, env);
+    const shareUrl = `${baseUrl}/g/${found.greeting.share_token}`;
+
+    if (localVideoRenderHandler) {
+      void localVideoRenderHandler({
+        store,
+        job,
+        greeting: found.greeting,
+        shareUrl,
+      });
+    } else if (env.VIDEO_RENDER_WEBHOOK_URL) {
+      const dispatch = fetch(env.VIDEO_RENDER_WEBHOOK_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(env.VIDEO_RENDER_WEBHOOK_SECRET
+            ? { Authorization: `Bearer ${env.VIDEO_RENDER_WEBHOOK_SECRET}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          jobId: job.id,
+          shareToken: found.greeting.share_token,
+          shareUrl,
+          aspectRatio,
+          includeMusic,
+          musicVolume,
+        }),
+      }).catch(async (err) => {
+        await store.updateVideoJob(job.id, {
+          status: 'failed',
+          stage: 'failed',
+          errorMessage: err instanceof Error ? err.message : 'Render service unreachable',
+        });
+      });
+      if (c.executionCtx?.waitUntil) {
+        c.executionCtx.waitUntil(dispatch);
+      }
+    } else {
+      await store.updateVideoJob(job.id, {
+        status: 'failed',
+        stage: 'failed',
+        errorMessage:
+          'Video rendering worker is not configured in this serverless environment. Configure VIDEO_RENDER_WEBHOOK_URL or run the Node.js render server locally (`npm run dev`).',
+      });
+      const updated = await store.getVideoJobById(job.id);
+      return c.json(serializeVideoJob(updated ?? job, token), 202);
+    }
+
+    return c.json(serializeVideoJob(job, token), 202);
+  });
+
+  // Poll video generation job status
+  app.get('/api/greetings/:token/video', async (c) => {
+    const token = c.req.param('token');
+    if (!isValidShareToken(token)) {
+      return c.json({ error: 'Greeting not found.' }, 404);
+    }
+    const store = getStore(getRuntimeEnv(c));
+    const found = await store.getLatestVideoJobByToken(token);
+    if (!found) {
+      return c.json({ error: 'No video generated yet.' }, 404);
+    }
+    return c.json(serializeVideoJob(found.job, token));
+  });
+
+  // Stream rendered MP4 video securely
+  app.get('/api/greetings/:token/video/file', async (c) => {
+    const token = c.req.param('token');
+    if (!isValidShareToken(token)) {
+      return c.json({ error: 'Video not found.' }, 404);
+    }
+    const store = getStore(getRuntimeEnv(c));
+    const video = await store.getGreetingVideoFile(token);
+    if (!video) {
+      return c.json({ error: 'Video not found or still rendering.' }, 404);
+    }
+    const filename = `seetha-jayanthi-2027-${token.slice(0, 8)}.mp4`;
+    return new Response(new Uint8Array(video.bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': 'video/mp4',
+        'Content-Length': String(video.bytes.byteLength),
+        'Content-Disposition': `inline; filename="${filename}"`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=300',
+      },
+    });
+  });
+
   // Admin login
   app.post('/api/admin/login', async (c) => {
     const env = getRuntimeEnv(c);
@@ -468,6 +641,29 @@ export function createApp() {
     const deleted = await store.deleteGreetingById(c.req.param('id'));
     if (!deleted) {
       return c.json({ error: 'Greeting not found.' }, 404);
+    }
+    return c.json({ deleted: true });
+  });
+
+  app.get('/api/admin/videos', async (c) => {
+    const admin = await authenticateAdmin(c);
+    if (!admin) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const store = getStore(getRuntimeEnv(c));
+    const items = await store.listAdminVideos();
+    return c.json({ items });
+  });
+
+  app.delete('/api/admin/videos/:id', async (c) => {
+    const admin = await authenticateAdmin(c);
+    if (!admin) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const store = getStore(getRuntimeEnv(c));
+    const deleted = await store.deleteVideoById(c.req.param('id'));
+    if (!deleted) {
+      return c.json({ error: 'Video not found.' }, 404);
     }
     return c.json({ deleted: true });
   });

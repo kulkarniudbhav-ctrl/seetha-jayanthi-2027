@@ -1,6 +1,9 @@
 export type Language = 'en' | 'kn';
 export type GreetingTheme = 'royal-temple' | 'lotus-garden' | 'golden-celebration';
-export type ShareMethod = 'whatsapp' | 'sms' | 'copy_link' | 'web_share';
+export type ShareMethod = 'whatsapp' | 'sms' | 'copy_link' | 'web_share' | 'video_download' | 'video_share';
+export type VideoAspectRatio = '9:16' | '1:1' | '16:9';
+export type VideoJobStatus = 'queued' | 'processing' | 'ready' | 'failed';
+export type VideoJobStage = 'preparing' | 'rendering' | 'audio' | 'finalizing' | 'ready' | 'failed';
 
 export interface Env {
   ASSETS?: {
@@ -13,10 +16,30 @@ export interface Env {
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   SUPABASE_STORAGE_BUCKET?: string;
+  SUPABASE_VIDEO_BUCKET?: string;
   ADMIN_EMAILS?: string;
   ADMIN_PASSCODE?: string;
   ADMIN_SESSION_SECRET?: string;
   RATE_LIMIT_MAX_GREETINGS_PER_HOUR?: string;
+  VIDEO_RENDER_WEBHOOK_URL?: string;
+  VIDEO_RENDER_WEBHOOK_SECRET?: string;
+}
+
+export interface VideoJobRecord {
+  id: string;
+  greeting_id: string;
+  status: VideoJobStatus;
+  stage: VideoJobStage;
+  progress: number;
+  aspect_ratio: VideoAspectRatio;
+  include_music: boolean;
+  music_volume: number;
+  video_storage_path: string | null;
+  file_size_bytes: number | null;
+  error_message: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface CampaignRecord {

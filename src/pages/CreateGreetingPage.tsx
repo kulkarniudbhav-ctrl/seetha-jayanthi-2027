@@ -18,6 +18,7 @@ import { processAndCompressPhoto } from '../utils/imageProcessing';
 import { PhotoUploader, type PhotoSelectionState } from '../components/forms/PhotoUploader';
 import { GreetingCardView } from '../components/greeting/GreetingCardView';
 import { SharePanel } from '../components/greeting/SharePanel';
+import { VideoGeneratorPanel } from '../components/greeting/VideoGeneratorPanel';
 import { BrassDiya } from '../components/decorations/FestivalOrnaments';
 import { BloomingLotus } from '../components/animations/BloomingLotus';
 import { stepTransitionVariants } from '../animations/variants';
@@ -58,6 +59,7 @@ export function CreateGreetingPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdGreeting, setCreatedGreeting] = useState<CreateGreetingResponse | null>(null);
+  const [successTab, setSuccessTab] = useState<'webpage' | 'video'>('webpage');
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -769,13 +771,50 @@ export function CreateGreetingPage() {
                 <p className="text-sm sm:text-base text-[#493326]/85">{t.create.successStep.subtitle}</p>
               </div>
 
-              <div className="text-left">
-                <SharePanel
+              {/* Two Prominent Options: View & Share Webpage vs Create & Share Greeting Video */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="tablist" aria-label="Sharing format">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={successTab === 'webpage'}
+                  onClick={() => setSuccessTab('webpage')}
+                  className={`rounded-2xl px-4 py-3.5 text-sm font-bold border-2 transition-colors min-h-[50px] ${
+                    successTab === 'webpage'
+                      ? 'bg-[#541C2A] text-[#FFF4DF] border-[#541C2A]'
+                      : 'bg-white text-[#541C2A] border-[#C5A15B]/60 hover:border-[#541C2A]'
+                  }`}
+                >
+                  {t.video.tabWebpage}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={successTab === 'video'}
+                  onClick={() => setSuccessTab('video')}
+                  className={`rounded-2xl px-4 py-3.5 text-sm font-bold border-2 transition-colors min-h-[50px] ${
+                    successTab === 'video'
+                      ? 'bg-[#541C2A] text-[#FFF4DF] border-[#541C2A]'
+                      : 'bg-white text-[#541C2A] border-[#C5A15B]/60 hover:border-[#541C2A]'
+                  }`}
+                >
+                  {t.video.tabVideo}
+                </button>
+              </div>
+
+              {successTab === 'webpage' ? (
+                <div className="text-left">
+                  <SharePanel
+                    shareToken={createdGreeting.shareToken}
+                    senderName={createdGreeting.senderName}
+                    shareUrl={createdGreeting.shareUrl}
+                  />
+                </div>
+              ) : (
+                <VideoGeneratorPanel
                   shareToken={createdGreeting.shareToken}
                   senderName={createdGreeting.senderName}
-                  shareUrl={createdGreeting.shareUrl}
                 />
-              </div>
+              )}
 
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4 border-t border-[#C5A15B]/30">
                 <a

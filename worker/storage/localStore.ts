@@ -6,16 +6,19 @@ import type {
   GreetingRecord,
   ShareEventRecord,
   ShareMethod,
+  VideoJobRecord,
 } from '../types';
-import type { AdminGreetingRow, AdminStats, GreetingTheme } from '../../src/types/greeting';
+import type { AdminGreetingRow, AdminStats, AdminVideoRow, GreetingTheme } from '../../src/types/greeting';
 import { generateShareToken } from '../utils/security';
-import type { GreetingStore } from './store';
+import type { CreateVideoJobInput, GreetingStore, UpdateVideoJobInput } from './store';
 
 interface LocalState {
   campaigns: CampaignRecord[];
   greetings: GreetingRecord[];
   shareEvents: ShareEventRecord[];
   photos: Map<string, { bytes: Uint8Array; mimeType: string }>;
+  videoJobs: VideoJobRecord[];
+  videos: Map<string, Uint8Array>;
 }
 
 const DEFAULT_CAMPAIGN_ID = '00000000-0000-4000-8000-000000002027';
@@ -34,12 +37,16 @@ const globalState: LocalState = {
   greetings: [],
   shareEvents: [],
   photos: new Map(),
+  videoJobs: [],
+  videos: new Map(),
 };
 
 export function resetLocalStore(): void {
   globalState.greetings = [];
   globalState.shareEvents = [];
   globalState.photos.clear();
+  globalState.videoJobs = [];
+  globalState.videos.clear();
 }
 
 export class LocalGreetingStore implements GreetingStore {
@@ -144,6 +151,8 @@ export class LocalGreetingStore implements GreetingStore {
       sms: shares.filter((s) => s.share_method === 'sms').length,
       copy_link: shares.filter((s) => s.share_method === 'copy_link').length,
       web_share: shares.filter((s) => s.share_method === 'web_share').length,
+      video_download: shares.filter((s) => s.share_method === 'video_download').length,
+      video_share: shares.filter((s) => s.share_method === 'video_share').length,
     };
 
     const trendMap = new Map<string, { date: string; total: number; original: number; referral: number }>();
@@ -158,6 +167,16 @@ export class LocalGreetingStore implements GreetingStore {
 
     const dailyTrends = Array.from(trendMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
+    const totalGenerated = globalState.videoJobs.filter((v) => v.status === 'ready').length;
+    const totalFailed = globalState.videoJobs.filter((v) => v.status === 'failed').length;
+    const totalProcessing = globalState.videoJobs.filter(
+      (v) => v.status === 'queued' || v.status === 'processing'
+    ).length;
+    const totalStorageBytes = globalState.videoJobs.reduce(
+      (acc, v) => acc + (v.status === 'ready' ? v.file_size_bytes ?? 0 : 0),
+      0
+    );
+
     return {
       totalGreetings: greetings.length,
       uniqueCreators,
@@ -168,6 +187,12 @@ export class LocalGreetingStore implements GreetingStore {
       byTheme,
       byShareMethod,
       dailyTrends,
+      videoStats: {
+        totalGenerated,
+        totalFailed,
+        totalProcessing,
+        totalStorageBytes,
+      },
       storageMode: 'local',
     };
   }
@@ -247,10 +272,103 @@ export class LocalGreetingStore implements GreetingStore {
     const [removed] = globalState.greetings.splice(idx, 1);
     globalState.photos.delete(removed.photo_storage_path);
     globalState.shareEvents = globalState.shareEvents.filter((s) => s.greeting_id !== id);
+    const removedVideos = globalState.videoJobs.filter((v) => v.greeting_id === id);
+    for (const v of removedVideos) {
+      if (v.video_storage_path) globalState.videos.delete(v.video_storage_path);
+    }
+    globalState.videoJobs = globalState.videoJobs.filter((v) => v.greeting_id !== id);
     return true;
   }
 
   async verifySupabaseAdminToken(_accessToken: string, _env: Env): Promise<{ email: string } | null> {
     return null;
+  }
+
+  async createVideoJob(input: CreateVideoJobInput): Promise<VideoJobRecord> {
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const job: VideoJobRecord = {
+      id: crypto.randomUUID(),
+      greeting_id: input.greetingId,
+      status: 'queued',
+      stage: 'preparing',
+      progress: 5,
+      aspect_ratio: input.aspectRatio,
+      include_music: input.includeMusic,
+      music_volume: input.musicVolume,
+      video_storage_path: null,
+      file_size_bytes: null,
+      error_message: null,
+      expires_at: expiresAt,
+      created_at: now,
+      updated_at: now,
+    };
+    globalState.videoJobs.unshift(job);
+    return job;
+  }
+
+  async getLatestVideoJobByToken(token: string): Promise<{ job: VideoJobRecord; greeting: GreetingRecord } | null> {
+    const greeting = globalState.greetings.find((g) => g.share_token === token);
+    if (!greeting) return null;
+    const job = globalState.videoJobs.find((v) => v.greeting_id === greeting.id);
+    if (!job) return null;
+    return { job, greeting };
+  }
+
+  async getVideoJobById(jobId: string): Promise<VideoJobRecord | null> {
+    return globalState.videoJobs.find((v) => v.id === jobId) ?? null;
+  }
+
+  async updateVideoJob(jobId: string, update: UpdateVideoJobInput): Promise<VideoJobRecord | null> {
+    const job = globalState.videoJobs.find((v) => v.id === jobId);
+    if (!job) return null;
+    if (update.status !== undefined) job.status = update.status;
+    if (update.stage !== undefined) job.stage = update.stage;
+    if (update.progress !== undefined) job.progress = update.progress;
+    if (update.errorMessage !== undefined) job.error_message = update.errorMessage;
+    if (update.videoBytes) {
+      const storagePath = `local/videos/${job.id}.mp4`;
+      globalState.videos.set(storagePath, update.videoBytes);
+      job.video_storage_path = storagePath;
+      job.file_size_bytes = update.videoBytes.byteLength;
+    }
+    job.updated_at = new Date().toISOString();
+    return job;
+  }
+
+  async getGreetingVideoFile(token: string): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+    const found = await this.getLatestVideoJobByToken(token);
+    if (!found || found.job.status !== 'ready' || !found.job.video_storage_path) return null;
+    const bytes = globalState.videos.get(found.job.video_storage_path);
+    if (!bytes) return null;
+    return { bytes, mimeType: 'video/mp4' };
+  }
+
+  async listAdminVideos(): Promise<AdminVideoRow[]> {
+    return globalState.videoJobs.map((v) => {
+      const g = globalState.greetings.find((item) => item.id === v.greeting_id);
+      return {
+        id: v.id,
+        greetingId: v.greeting_id,
+        shareToken: g?.share_token ?? '',
+        senderName: g?.sender_name ?? 'Unknown',
+        language: g?.language ?? 'en',
+        status: v.status,
+        aspectRatio: v.aspect_ratio,
+        fileSizeBytes: v.file_size_bytes,
+        errorMessage: v.error_message,
+        createdAt: v.created_at,
+      };
+    });
+  }
+
+  async deleteVideoById(videoId: string): Promise<boolean> {
+    const idx = globalState.videoJobs.findIndex((v) => v.id === videoId);
+    if (idx === -1) return false;
+    const [removed] = globalState.videoJobs.splice(idx, 1);
+    if (removed.video_storage_path) {
+      globalState.videos.delete(removed.video_storage_path);
+    }
+    return true;
   }
 }

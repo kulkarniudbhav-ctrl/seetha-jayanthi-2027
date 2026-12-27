@@ -5,8 +5,27 @@ import type {
   Env,
   GreetingRecord,
   ShareMethod,
+  VideoAspectRatio,
+  VideoJobRecord,
+  VideoJobStage,
+  VideoJobStatus,
 } from '../types';
-import type { AdminGreetingRow, AdminStats } from '../../src/types/greeting';
+import type { AdminGreetingRow, AdminStats, AdminVideoRow } from '../../src/types/greeting';
+
+export interface CreateVideoJobInput {
+  greetingId: string;
+  aspectRatio: VideoAspectRatio;
+  includeMusic: boolean;
+  musicVolume: number;
+}
+
+export interface UpdateVideoJobInput {
+  status?: VideoJobStatus;
+  stage?: VideoJobStage;
+  progress?: number;
+  videoBytes?: Uint8Array;
+  errorMessage?: string | null;
+}
 
 export interface GreetingStore {
   readonly mode: 'supabase' | 'local';
@@ -20,4 +39,11 @@ export interface GreetingStore {
   getAdminGreetingById(id: string): Promise<AdminGreetingRow | null>;
   deleteGreetingById(id: string): Promise<boolean>;
   verifySupabaseAdminToken(accessToken: string, env: Env): Promise<{ email: string } | null>;
+  createVideoJob(input: CreateVideoJobInput): Promise<VideoJobRecord>;
+  getLatestVideoJobByToken(token: string): Promise<{ job: VideoJobRecord; greeting: GreetingRecord } | null>;
+  getVideoJobById(jobId: string): Promise<VideoJobRecord | null>;
+  updateVideoJob(jobId: string, update: UpdateVideoJobInput): Promise<VideoJobRecord | null>;
+  getGreetingVideoFile(token: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
+  listAdminVideos(): Promise<AdminVideoRow[]>;
+  deleteVideoById(videoId: string): Promise<boolean>;
 }

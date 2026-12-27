@@ -8,6 +8,7 @@ import { AppRoutes } from '../src/App';
 import { validateImageFile } from '../src/utils/imageProcessing';
 import { buildShareMessage, buildSmsShareUrl, buildWhatsAppShareUrl } from '../src/utils/share';
 import { SharePanel } from '../src/components/greeting/SharePanel';
+import { VideoGeneratorPanel } from '../src/components/greeting/VideoGeneratorPanel';
 
 function renderAt(route: string) {
   return render(
@@ -29,11 +30,12 @@ describe('Seetha Jayanthi 2027 UI & Flows', () => {
     vi.restoreAllMocks();
   });
 
-  it('1. Homepage loads successfully with 14 May 2027 branding and CTAs', () => {
+  it('1. Homepage loads successfully with simple elder-friendly Language, Name, Photo, and Video flow', () => {
     renderAt('/');
     expect(screen.getByRole('heading', { name: /Celebrate Seetha Jayanthi 2027/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/14 May 2027/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: /Create Your Greeting/i }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /^English$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ಕನ್ನಡ \(Kannada\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create My Greeting Video/i })).toBeInTheDocument();
   });
 
   it('2. Kannada and English language switching translates the entire UI', () => {
@@ -189,10 +191,10 @@ describe('Seetha Jayanthi 2027 UI & Flows', () => {
   it('20. Mobile viewport layout renders cleanly without throwing', () => {
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 375 });
     renderAt('/');
-    expect(screen.getByRole('button', { name: /Open navigation menu/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create My Greeting Video/i })).toBeInTheDocument();
   });
 
-  it('21. Pause/resume petals toggle and interactive floating lotus work cleanly', () => {
+  it('21. Pause/resume petals toggle works cleanly', () => {
     renderAt('/');
     expect(screen.getByTestId('falling-petals-layer')).toBeInTheDocument();
 
@@ -203,9 +205,74 @@ describe('Seetha Jayanthi 2027 UI & Flows', () => {
     const playBtn = screen.getByRole('button', { name: /Play petals/i });
     fireEvent.click(playBtn);
     expect(screen.getByTestId('falling-petals-layer')).toBeInTheDocument();
+  });
 
-    const lotusButtons = screen.getAllByRole('button', { name: /Interactive floating lotus/i });
-    expect(lotusButtons.length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(lotusButtons[0]);
+  it('22. VideoGeneratorPanel supports format selection, music controls, failure retry, and ready MP4 download', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    // Initial check: no video yet
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Not found' }), { status: 404 }));
+    // First POST fails -> shows retry
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'vid-1',
+          greetingId: 'g-1',
+          shareToken: 'tok_1234567890123456',
+          status: 'failed',
+          stage: 'failed',
+          progress: 0,
+          aspectRatio: '9:16',
+          includeMusic: true,
+          musicVolume: 0.85,
+          videoUrl: null,
+          fileSizeBytes: null,
+          errorMessage: 'Simulated render error',
+          expiresAt: '2027-06-01T00:00:00Z',
+          createdAt: '2027-05-14T00:00:00Z',
+          updatedAt: '2027-05-14T00:00:00Z',
+        }),
+        { status: 202 }
+      )
+    );
+    // Retry POST succeeds with ready video
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'vid-2',
+          greetingId: 'g-1',
+          shareToken: 'tok_1234567890123456',
+          status: 'ready',
+          stage: 'ready',
+          progress: 100,
+          aspectRatio: '9:16',
+          includeMusic: true,
+          musicVolume: 0.85,
+          videoUrl: '/api/greetings/tok_1234567890123456/video/file',
+          fileSizeBytes: 1024000,
+          errorMessage: null,
+          expiresAt: '2027-06-01T00:00:00Z',
+          createdAt: '2027-05-14T00:00:00Z',
+          updatedAt: '2027-05-14T00:00:00Z',
+        }),
+        { status: 202 }
+      )
+    );
+
+    render(
+      <MotionConfig reducedMotion="always">
+        <LanguageProvider initialLanguage="en">
+          <VideoGeneratorPanel shareToken="tok_1234567890123456" senderName="Ananya Rao" />
+        </LanguageProvider>
+      </MotionConfig>
+    );
+
+    expect(await screen.findByRole('button', { name: /Generate Animated MP4 Video/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Generate Animated MP4 Video/i }));
+
+    expect(await screen.findByText(/Simulated render error/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Retry Video Generation/i }));
+
+    expect(await screen.findByRole('button', { name: /Download MP4/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Share Video/i })).toBeInTheDocument();
   });
 });

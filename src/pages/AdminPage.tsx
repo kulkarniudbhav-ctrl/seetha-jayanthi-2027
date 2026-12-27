@@ -12,9 +12,18 @@ import {
   Languages,
   Sparkles,
   X,
+  Film,
+  HardDrive,
+  AlertTriangle,
 } from 'lucide-react';
 import { useLanguage } from '../hooks/useLanguage';
-import type { AdminGreetingRow, AdminStats, GreetingTheme, Language } from '../types/greeting';
+import type {
+  AdminGreetingRow,
+  AdminStats,
+  AdminVideoRow,
+  GreetingTheme,
+  Language,
+} from '../types/greeting';
 
 export function AdminPage() {
   const { t } = useLanguage();
@@ -27,6 +36,7 @@ export function AdminPage() {
 
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [greetings, setGreetings] = useState<AdminGreetingRow[]>([]);
+  const [videos, setVideos] = useState<AdminVideoRow[]>([]);
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState<Language | 'all'>('all');
   const [themeFilter, setThemeFilter] = useState<GreetingTheme | 'all'>('all');
@@ -42,9 +52,10 @@ export function AdminPage() {
     if (langFilter !== 'all') params.set('language', langFilter);
     if (themeFilter !== 'all') params.set('theme', themeFilter);
 
-    const [statsRes, listRes] = await Promise.all([
+    const [statsRes, listRes, videosRes] = await Promise.all([
       fetch('/api/admin/stats'),
       fetch(`/api/admin/greetings?${params.toString()}`),
+      fetch('/api/admin/videos'),
     ]);
 
     if (statsRes.status === 401 || listRes.status === 401) {
@@ -58,6 +69,10 @@ export function AdminPage() {
     if (listRes.ok) {
       const data = (await listRes.json()) as { items: AdminGreetingRow[]; total: number };
       setGreetings(data.items);
+    }
+    if (videosRes.ok) {
+      const vData = (await videosRes.json()) as { items: AdminVideoRow[] };
+      setVideos(vData.items);
     }
   }, [search, langFilter, themeFilter]);
 
@@ -130,6 +145,16 @@ export function AdminPage() {
     });
     if (res.ok) {
       setSelectedRow(null);
+      fetchDashboardData();
+    }
+  };
+
+  const handleDeleteVideo = async (videoId: string) => {
+    if (!window.confirm(t.admin.videos.confirmDelete)) return;
+    const res = await fetch(`/api/admin/videos/${encodeURIComponent(videoId)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
       fetchDashboardData();
     }
   };
@@ -286,6 +311,47 @@ export function AdminPage() {
             </div>
             <p className="text-sm font-bold text-[#541C2A] pt-1">
               EN: {stats.byLanguage.en} • ಕನ್ನಡ: {stats.byLanguage.kn}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* Video Summary Cards */}
+      {stats && (
+        <section aria-label="Video analytics" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-[#FFFDF8] border border-[#C5A15B]/50 p-4 space-y-1">
+            <div className="flex items-center justify-between text-[#D58A24]">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#493326]/70">
+                {t.admin.videos.totalGenerated}
+              </span>
+              <Film className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <p className="font-festival text-3xl font-bold text-[#541C2A]">
+              {stats.videoStats?.totalGenerated ?? 0}
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#FFFDF8] border border-[#C5A15B]/50 p-4 space-y-1">
+            <div className="flex items-center justify-between text-[#D58A24]">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#493326]/70">
+                {t.admin.videos.totalFailed}
+              </span>
+              <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <p className="font-festival text-3xl font-bold text-[#541C2A]">
+              {stats.videoStats?.totalFailed ?? 0}
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#FFFDF8] border border-[#C5A15B]/50 p-4 space-y-1">
+            <div className="flex items-center justify-between text-[#D58A24]">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#493326]/70">
+                {t.admin.videos.storageUsage}
+              </span>
+              <HardDrive className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <p className="font-festival text-3xl font-bold text-[#541C2A]">
+              {((stats.videoStats?.totalStorageBytes ?? 0) / (1024 * 1024)).toFixed(2)} MB
             </p>
           </div>
         </section>
@@ -476,6 +542,64 @@ export function AdminPage() {
                         type="button"
                         onClick={() => handleDelete(row.id)}
                         aria-label={`${t.admin.table.delete} ${row.senderName}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.admin.table.delete}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {/* Generated Videos Registry */}
+      <section className="rounded-2xl bg-[#FFFDF8] border border-[#C5A15B]/55 p-5 space-y-4">
+        <h2 className="font-festival text-2xl font-bold text-[#541C2A]">{t.admin.videos.registryTitle}</h2>
+        <div className="admin-table-wrapper rounded-xl border border-[#C5A15B]/35">
+          {videos.length === 0 ? (
+            <p className="p-6 text-center text-sm text-[#493326]/75">{t.admin.videos.empty}</p>
+          ) : (
+            <table className="admin-responsive-table w-full text-left border-collapse text-sm">
+              <thead className="bg-[#FDF9F0] border-b border-[#C5A15B]/40 text-xs uppercase tracking-wider text-[#541C2A]">
+                <tr>
+                  <th className="py-3 px-4 font-bold">{t.admin.table.sender}</th>
+                  <th className="py-3 px-4 font-bold">{t.admin.table.language}</th>
+                  <th className="py-3 px-4 font-bold">{t.admin.videos.aspectRatio}</th>
+                  <th className="py-3 px-4 font-bold">{t.admin.videos.status}</th>
+                  <th className="py-3 px-4 font-bold">{t.admin.videos.size}</th>
+                  <th className="py-3 px-4 font-bold">{t.admin.table.created}</th>
+                  <th className="py-3 px-4 font-bold text-right">{t.admin.table.actions}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#C5A15B]/25">
+                {videos.map((v) => (
+                  <tr key={v.id} className="hover:bg-[#FDF9F0]/60">
+                    <td data-label={t.admin.table.sender} className="py-3 px-4 font-semibold text-[#541C2A]">
+                      {v.senderName}
+                    </td>
+                    <td data-label={t.admin.table.language} className="py-3 px-4">
+                      {v.language === 'kn' ? 'ಕನ್ನಡ' : 'English'}
+                    </td>
+                    <td data-label={t.admin.videos.aspectRatio} className="py-3 px-4">
+                      {v.aspectRatio}
+                    </td>
+                    <td data-label={t.admin.videos.status} className="py-3 px-4 capitalize">
+                      {v.status}
+                    </td>
+                    <td data-label={t.admin.videos.size} className="py-3 px-4">
+                      {v.fileSizeBytes ? `${(v.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB` : '—'}
+                    </td>
+                    <td data-label={t.admin.table.created} className="py-3 px-4 text-xs text-[#493326]/75">
+                      {v.createdAt.slice(0, 10)}
+                    </td>
+                    <td data-label={t.admin.table.actions} className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteVideo(v.id)}
                         className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />

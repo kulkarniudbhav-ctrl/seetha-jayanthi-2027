@@ -7,6 +7,7 @@ import { useAnimationContext } from '../components/animations/AnimationProvider'
 import type { PublicGreeting } from '../types/greeting';
 import { GreetingCardView } from '../components/greeting/GreetingCardView';
 import { SharePanel } from '../components/greeting/SharePanel';
+import { VideoGeneratorPanel } from '../components/greeting/VideoGeneratorPanel';
 import { BrassDiya } from '../components/decorations/FestivalOrnaments';
 import { BloomingLotus } from '../components/animations/BloomingLotus';
 import { FloatingLotus } from '../components/animations/FloatingLotus';
@@ -167,8 +168,8 @@ export function GreetingPage() {
 
         <FloralVine />
 
-        {/* Share This Greeting */}
-        <section className="rounded-3xl bg-[#FFFDF8] border border-[#C5A15B]/55 p-6 sm:p-8 max-w-2xl mx-auto space-y-4">
+        {/* Share This Greeting + Video Generator */}
+        <section className="rounded-3xl bg-[#FFFDF8] border border-[#C5A15B]/55 p-6 sm:p-8 max-w-2xl mx-auto space-y-6">
           <h3 className="font-festival text-2xl font-bold text-[#541C2A] text-center">
             {t.greetingPage.shareThisTitle}
           </h3>
@@ -176,6 +177,10 @@ export function GreetingPage() {
             shareToken={greeting.shareToken}
             senderName={greeting.senderName}
             shareUrl={shareUrl}
+          />
+          <VideoGeneratorPanel
+            shareToken={greeting.shareToken}
+            senderName={greeting.senderName}
           />
         </section>
       </motion.main>

@@ -6,10 +6,11 @@ import type {
   GreetingRecord,
   ShareEventRecord,
   ShareMethod,
+  VideoJobRecord,
 } from '../types';
-import type { AdminGreetingRow, AdminStats, GreetingTheme } from '../../src/types/greeting';
+import type { AdminGreetingRow, AdminStats, AdminVideoRow, GreetingTheme } from '../../src/types/greeting';
 import { generateShareToken } from '../utils/security';
-import type { GreetingStore } from './store';
+import type { CreateVideoJobInput, GreetingStore, UpdateVideoJobInput } from './store';
 
 /**
  * Production Supabase PostgreSQL + Storage adapter using REST APIs (Cloudflare Workers compatible).
@@ -20,6 +21,7 @@ export class SupabaseGreetingStore implements GreetingStore {
   private readonly baseUrl: string;
   private readonly serviceKey: string;
   private readonly bucket: string;
+  private readonly videoBucket: string;
   private readonly campaignName: string;
 
   constructor(env: Env) {
@@ -29,6 +31,7 @@ export class SupabaseGreetingStore implements GreetingStore {
     this.baseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
     this.serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
     this.bucket = env.SUPABASE_STORAGE_BUCKET || 'greeting-photos';
+    this.videoBucket = env.SUPABASE_VIDEO_BUCKET || 'greeting-videos';
     this.campaignName = env.CAMPAIGN_NAME || 'Seetha Jayanthi 2027';
   }
 
@@ -172,11 +175,12 @@ export class SupabaseGreetingStore implements GreetingStore {
   }
 
   async getAdminStats(): Promise<AdminStats> {
-    const [greetings, shares] = await Promise.all([
+    const [greetings, shares, videos] = await Promise.all([
       this.rest<GreetingRecord[]>(
         'greetings?select=id,sender_name,language,theme,parent_greeting_id,created_at&order=created_at.desc'
       ),
       this.rest<ShareEventRecord[]>('share_events?select=id,greeting_id,share_method,created_at'),
+      this.rest<VideoJobRecord[]>('greeting_videos?select=id,status,file_size_bytes').catch(() => []),
     ]);
 
     const uniqueCreators = new Set(greetings.map((g) => g.sender_name.trim().toLowerCase())).size;
@@ -199,6 +203,8 @@ export class SupabaseGreetingStore implements GreetingStore {
       sms: shares.filter((s) => s.share_method === 'sms').length,
       copy_link: shares.filter((s) => s.share_method === 'copy_link').length,
       web_share: shares.filter((s) => s.share_method === 'web_share').length,
+      video_download: shares.filter((s) => s.share_method === 'video_download').length,
+      video_share: shares.filter((s) => s.share_method === 'video_share').length,
     };
 
     const trendMap = new Map<string, { date: string; total: number; original: number; referral: number }>();
@@ -221,6 +227,15 @@ export class SupabaseGreetingStore implements GreetingStore {
       byTheme,
       byShareMethod,
       dailyTrends: Array.from(trendMap.values()).sort((a, b) => a.date.localeCompare(b.date)),
+      videoStats: {
+        totalGenerated: videos.filter((v) => v.status === 'ready').length,
+        totalFailed: videos.filter((v) => v.status === 'failed').length,
+        totalProcessing: videos.filter((v) => v.status === 'queued' || v.status === 'processing').length,
+        totalStorageBytes: videos.reduce(
+          (acc, v) => acc + (v.status === 'ready' ? v.file_size_bytes ?? 0 : 0),
+          0
+        ),
+      },
       storageMode: 'supabase',
     };
   }
@@ -335,5 +350,126 @@ export class SupabaseGreetingStore implements GreetingStore {
       return { email: user.email };
     }
     return null;
+  }
+
+  async createVideoJob(input: CreateVideoJobInput): Promise<VideoJobRecord> {
+    const id = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const inserted = await this.rest<VideoJobRecord[]>('greeting_videos', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        id,
+        greeting_id: input.greetingId,
+        status: 'queued',
+        stage: 'preparing',
+        progress: 5,
+        aspect_ratio: input.aspectRatio,
+        include_music: input.includeMusic,
+        music_volume: input.musicVolume,
+        expires_at: expiresAt,
+      }),
+    });
+    return inserted[0];
+  }
+
+  async getLatestVideoJobByToken(token: string): Promise<{ job: VideoJobRecord; greeting: GreetingRecord } | null> {
+    const found = await this.getGreetingByToken(token);
+    if (!found) return null;
+    const jobs = await this.rest<VideoJobRecord[]>(
+      `greeting_videos?greeting_id=eq.${encodeURIComponent(found.greeting.id)}&order=created_at.desc&limit=1`
+    );
+    if (jobs.length === 0) return null;
+    return { job: jobs[0], greeting: found.greeting };
+  }
+
+  async getVideoJobById(jobId: string): Promise<VideoJobRecord | null> {
+    const jobs = await this.rest<VideoJobRecord[]>(
+      `greeting_videos?id=eq.${encodeURIComponent(jobId)}&limit=1`
+    );
+    return jobs[0] ?? null;
+  }
+
+  async updateVideoJob(jobId: string, update: UpdateVideoJobInput): Promise<VideoJobRecord | null> {
+    const patch: Record<string, unknown> = {};
+    if (update.status !== undefined) patch.status = update.status;
+    if (update.stage !== undefined) patch.stage = update.stage;
+    if (update.progress !== undefined) patch.progress = update.progress;
+    if (update.errorMessage !== undefined) patch.error_message = update.errorMessage;
+
+    if (update.videoBytes) {
+      const storagePath = `videos/${jobId}.mp4`;
+      const uploadRes = await fetch(`${this.baseUrl}/storage/v1/object/${this.videoBucket}/${storagePath}`, {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': 'video/mp4', 'x-upsert': 'true' }),
+        body: new Uint8Array(update.videoBytes),
+      });
+      if (!uploadRes.ok) {
+        const errText = await uploadRes.text();
+        throw new Error(`Failed to upload video MP4: ${errText}`);
+      }
+      patch.video_storage_path = storagePath;
+      patch.file_size_bytes = update.videoBytes.byteLength;
+    }
+
+    const updated = await this.rest<VideoJobRecord[]>(
+      `greeting_videos?id=eq.${encodeURIComponent(jobId)}`,
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(patch),
+      }
+    );
+    return updated[0] ?? null;
+  }
+
+  async getGreetingVideoFile(token: string): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+    const found = await this.getLatestVideoJobByToken(token);
+    if (!found || found.job.status !== 'ready' || !found.job.video_storage_path) return null;
+    const res = await fetch(
+      `${this.baseUrl}/storage/v1/object/${this.videoBucket}/${found.job.video_storage_path}`,
+      { headers: this.headers() }
+    );
+    if (!res.ok) return null;
+    return { bytes: new Uint8Array(await res.arrayBuffer()), mimeType: 'video/mp4' };
+  }
+
+  async listAdminVideos(): Promise<AdminVideoRow[]> {
+    const [videos, greetings] = await Promise.all([
+      this.rest<VideoJobRecord[]>('greeting_videos?order=created_at.desc&limit=100'),
+      this.rest<GreetingRecord[]>('greetings?select=id,share_token,sender_name,language'),
+    ]);
+    const gMap = new Map(greetings.map((g) => [g.id, g]));
+    return videos.map((v) => {
+      const g = gMap.get(v.greeting_id);
+      return {
+        id: v.id,
+        greetingId: v.greeting_id,
+        shareToken: g?.share_token ?? '',
+        senderName: g?.sender_name ?? 'Unknown',
+        language: g?.language ?? 'en',
+        status: v.status,
+        aspectRatio: v.aspect_ratio,
+        fileSizeBytes: v.file_size_bytes,
+        errorMessage: v.error_message,
+        createdAt: v.created_at,
+      };
+    });
+  }
+
+  async deleteVideoById(videoId: string): Promise<boolean> {
+    const rows = await this.rest<VideoJobRecord[]>(
+      `greeting_videos?id=eq.${encodeURIComponent(videoId)}&select=id,video_storage_path&limit=1`
+    );
+    if (rows.length === 0) return false;
+    const path = rows[0].video_storage_path;
+    await this.rest(`greeting_videos?id=eq.${encodeURIComponent(videoId)}`, { method: 'DELETE' });
+    if (path) {
+      await fetch(`${this.baseUrl}/storage/v1/object/${this.videoBucket}/${path}`, {
+        method: 'DELETE',
+        headers: this.headers(),
+      }).catch(() => undefined);
+    }
+    return true;
   }
 }
