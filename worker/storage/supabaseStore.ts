@@ -28,11 +28,11 @@ export class SupabaseGreetingStore implements GreetingStore {
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
       throw new Error('Supabase credentials are not configured');
     }
-    this.baseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
-    this.serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
-    this.bucket = env.SUPABASE_STORAGE_BUCKET || 'greeting-photos';
-    this.videoBucket = env.SUPABASE_VIDEO_BUCKET || 'greeting-videos';
-    this.campaignName = env.CAMPAIGN_NAME || 'Seetha Jayanthi 2027';
+    this.baseUrl = env.SUPABASE_URL.trim().replace(/\/+$/, '');
+    this.serviceKey = env.SUPABASE_SERVICE_ROLE_KEY.trim();
+    this.bucket = (env.SUPABASE_STORAGE_BUCKET || 'greeting-photos').trim();
+    this.videoBucket = (env.SUPABASE_VIDEO_BUCKET || 'greeting-videos').trim();
+    this.campaignName = (env.CAMPAIGN_NAME || 'Seetha Jayanthi 2027').trim();
   }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
